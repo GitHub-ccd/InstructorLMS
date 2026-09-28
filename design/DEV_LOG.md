@@ -293,9 +293,24 @@ timeline
 
 ---
 
+### 🐛 Phase 5 Bugs Encountered & Fixes Applied
+
+#### Bug 7: Student Profiles Duplicated Across Multi-Course Enrollments
+- **Symptom**: On the Student Profiles page ([`/students`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/students)), students enrolled in multiple course sections (such as Ava Robinson and Elena Rostova enrolled in both `CS101` and `CS350`) had duplicate cards displayed side-by-side. The Active Roster tab showed `12` instead of the 10 unique enrolled students.
+- **Root Cause**: The relational schema models individual course enrollments in the `Student` table with `courseId`. When viewing "All Enrolled Courses", `StudentsClient` mapped each database row 1:1 into a card without grouping by student identity, causing duplicate cards for every course a student attended.
+- **Fix**:
+  1. **Unified Student Cards**: Added identity-based client grouping in [`StudentsClient.tsx`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/students/StudentsClient.tsx) by student email/name, aggregating enrollments, sessions logged, attendance rate, and missing homework across all active sections into a single profile card.
+  2. **Multi-Course Badges**: Student cards now render badges for all enrolled sections (e.g. `[CS101]` and `[CS350]`).
+  3. **Accurate Roster Counters**: The `Active Roster` badge reflects the count of unique students (10) rather than raw enrollment rows (12).
+  4. **Multi-Course Student Detail Page**: Updated [`/students/[id]`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/students/%5Bid%5D/page.tsx) and [`StudentDetailClient.tsx`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/students/%5Bid%5D/StudentDetailClient.tsx) to query all course enrollments for the student and render interactive course filter tabs (`All Courses`, `CS101`, `CS350`) for attendance and assignments.
+  5. **Bulk & Single Removal**: Enhanced `toggleStudentRemoval` in [`actions.ts`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/students/actions.ts) to accept `string | string[]` to support removing/restoring from all enrolled courses simultaneously or per section.
+  6. **Dashboard Deduplication**: Updated [`src/app/page.tsx`](file:///e:/My_GitHub__projects/InstructorLMS/src/app/page.tsx) to deduplicate `totalStudents` and At-Risk cards.
+
+---
+
 ## 📊 Summary Status
 
-- **Current Phase**: Phase 5 (Production Gate & Access Control Enforced) 🚀
+- **Current Phase**: Phase 5 (Production Gate, Access Control & Unified Student Identity) 🚀
 - **Total Milestones Completed**: 11
 - **Hosting**: Vercel (Hobby Tier - $0/mo)
 - **Database**: Neon Serverless PostgreSQL (`small-surf-10638308` - $0/mo)

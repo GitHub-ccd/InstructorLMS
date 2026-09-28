@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toggleStudentRemoval, enrollExistingStudentInCourse } from './actions';
@@ -29,6 +29,25 @@ interface StudentsClientProps {
   catalogCourses?: CatalogCourse[];
 }
 
+interface EnrolledCourseBadge {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface DisplayStudent {
+  id: string;
+  enrollmentIds: string[];
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  isRemoved: boolean;
+  courses: EnrolledCourseBadge[];
+  attendanceRecords: any[];
+  homeworkSubmissions: any[];
+  strategies: any[];
+}
+
 export default function StudentsClient({
   students,
   courses,
@@ -48,36 +67,117 @@ export default function StudentsClient({
   const [isPending, setIsPending] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Filter students
-  const filteredStudents = students.filter((s) => {
+  // Group students so each unique individual student has one profile card
+  const displayStudents: DisplayStudent[] = useMemo(() => {
+    if (selectedCourseFilter !== 'ALL') {
+      // Scoped to a specific course section
+      return students
+        .filter((s) => s.courseId === selectedCourseFilter)
+        .map((s) => ({
+          id: s.id,
+          enrollmentIds: [s.id],
+          name: s.name,
+          email: s.email,
+          avatarUrl: s.avatarUrl,
+          isRemoved: s.isRemoved,
+          courses: [{ id: s.course.id, code: s.course.code, name: s.course.name }],
+          attendanceRecords: s.attendanceRecords || [],
+          homeworkSubmissions: s.homeworkSubmissions || [],
+          strategies: s.strategies || [],
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    // ALL courses view: group enrollments by unique student (by email or name)
+    const map = new Map<string, DisplayStudent>();
+
+    students.forEach((s) => {
+      const key = s.email ? s.email.trim().toLowerCase() : s.name.trim().toLowerCase();
+      const courseInfo: EnrolledCourseBadge = {
+        id: s.course.id,
+        code: s.course.code,
+        name: s.course.name,
+      };
+
+      if (!map.has(key)) {
+        map.set(key, {
+          id: s.id,
+          enrollmentIds: [s.id],
+          name: s.name,
+          email: s.email,
+          avatarUrl: s.avatarUrl,
+          isRemoved: s.isRemoved,
+          courses: [courseInfo],
+          attendanceRecords: [...(s.attendanceRecords || [])],
+          homeworkSubmissions: [...(s.homeworkSubmissions || [])],
+          strategies: [...(s.strategies || [])],
+        });
+      } else {
+        const existing = map.get(key)!;
+        existing.enrollmentIds.push(s.id);
+        if (!existing.courses.some((c) => c.id === courseInfo.id)) {
+          existing.courses.push(courseInfo);
+        }
+
+        // If at least one course enrollment is active, student is active in cohort
+        if (!s.isRemoved) {
+          existing.isRemoved = false;
+          existing.id = s.id; // Prefer active enrollment ID for details navigation
+        }
+
+        existing.attendanceRecords.push(...(s.attendanceRecords || []));
+        existing.homeworkSubmissions.push(...(s.homeworkSubmissions || []));
+        existing.strategies.push(...(s.strategies || []));
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [students, selectedCourseFilter]);
+
+  // Unique student counts for current course selection
+  const activeCount = displayStudents.filter((s) => !s.isRemoved).length;
+  const archivedCount = displayStudents.filter((s) => s.isRemoved).length;
+
+  // Filter students for active/archived tabs and search query
+  const filteredStudents = displayStudents.filter((s) => {
     // Active vs Archived filter
     if (filterMode === 'active' && s.isRemoved) return false;
     if (filterMode === 'archived' && !s.isRemoved) return false;
-
-    // Course filter
-    if (selectedCourseFilter !== 'ALL' && s.courseId !== selectedCourseFilter) return false;
 
     // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchName = s.name.toLowerCase().includes(q);
       const matchEmail = s.email?.toLowerCase().includes(q);
-      const matchCode = s.course?.code?.toLowerCase().includes(q);
+      const matchCode = s.courses.some((c) => c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
       if (!matchName && !matchEmail && !matchCode) return false;
     }
 
     return true;
   });
 
-  const handleToggleRemoval = async (studentId: string, currentRemoved: boolean, studentName: string) => {
+  const handleToggleRemoval = async (
+    enrollmentIds: string[],
+    currentRemoved: boolean,
+    studentName: string,
+    courseCodes: string[]
+  ) => {
     const nextRemoved = !currentRemoved;
-    if (nextRemoved && !confirm(`Remove ${studentName} from the active cohort? Their attendance and grade history will be kept in database and can be restored.`)) {
+    const targetDesc =
+      courseCodes.length > 1 ? `all enrolled courses (${courseCodes.join(', ')})` : courseCodes[0] || 'the cohort';
+
+    if (
+      nextRemoved &&
+      !confirm(
+        `Remove ${studentName} from ${targetDesc}? Their attendance and grade history will be kept in database and can be restored.`
+      )
+    ) {
       return;
     }
 
     setIsPending(true);
     setToast(null);
-    const res = await toggleStudentRemoval(studentId, nextRemoved);
+    const res = await toggleStudentRemoval(enrollmentIds, nextRemoved);
     setIsPending(false);
 
     if (res.success) {
@@ -127,9 +227,6 @@ export default function StudentsClient({
       setToast({ type: 'error', text: res.error || 'Failed to enroll student' });
     }
   };
-
-  const activeCount = students.filter((s) => !s.isRemoved).length;
-  const archivedCount = students.filter((s) => s.isRemoved).length;
 
   return (
     <div className="space-y-6">
@@ -272,9 +369,17 @@ export default function StudentsClient({
                         <p className="text-xs text-slate-400 mt-0.5">{student.email || 'No email registered'}</p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-semibold bg-slate-800 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700 shrink-0">
-                      {student.course.code}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 justify-end shrink-0 max-w-[130px]">
+                      {student.courses.map((course) => (
+                        <span
+                          key={course.id}
+                          title={course.name}
+                          className="text-[10px] font-semibold bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 px-2 py-0.5 rounded-lg shadow-sm"
+                        >
+                          {course.code}
+                        </span>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2 text-xs">
@@ -303,7 +408,14 @@ export default function StudentsClient({
                   <button
                     type="button"
                     disabled={isPending}
-                    onClick={() => handleToggleRemoval(student.id, student.isRemoved, student.name)}
+                    onClick={() =>
+                      handleToggleRemoval(
+                        student.enrollmentIds,
+                        student.isRemoved,
+                        student.name,
+                        student.courses.map((c) => c.code)
+                      )
+                    }
                     className={`text-xs font-semibold px-2.5 py-1 rounded-lg border transition flex items-center gap-1.5 ${
                       student.isRemoved
                         ? 'bg-emerald-950/70 border-emerald-800/70 text-emerald-300 hover:bg-emerald-900/80'

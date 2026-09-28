@@ -17,13 +17,52 @@ import {
   X,
 } from 'lucide-react';
 
-export default function StudentDetailClient({ student }: { student: any }) {
+export default function StudentDetailClient({
+  student,
+  allEnrollments = [],
+}: {
+  student: any;
+  allEnrollments?: any[];
+}) {
   const router = useRouter();
-  const [strategyNotes, setStrategyNotes] = useState(student.strategies[0]?.strategyNotes || '');
+  const enrollmentsList = allEnrollments.length > 0 ? allEnrollments : [student];
+  const [strategyNotes, setStrategyNotes] = useState(
+    enrollmentsList.find((e) => e.strategies?.[0]?.strategyNotes)?.strategies[0]?.strategyNotes ||
+      student.strategies[0]?.strategyNotes ||
+      ''
+  );
+  const [selectedCourseTab, setSelectedCourseTab] = useState<string>('ALL');
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isPendingRemoval, setIsPendingRemoval] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
+
+  // Compute active enrollments and courses
+  const courses = enrollmentsList.map((e) => e.course);
+  const allEnrollmentIds = enrollmentsList.map((e) => e.id);
+  const isAllRemoved = enrollmentsList.every((e) => e.isRemoved);
+
+  // Filter attendance records by selected course tab
+  const displayAttendance = enrollmentsList
+    .filter((e) => selectedCourseTab === 'ALL' || e.courseId === selectedCourseTab)
+    .flatMap((e) =>
+      (e.attendanceRecords || []).map((r: any) => ({
+        ...r,
+        courseCode: e.course.code,
+      }))
+    )
+    .sort((a, b) => new Date(b.session.date).getTime() - new Date(a.session.date).getTime());
+
+  // Filter homework submissions by selected course tab
+  const displayHomework = enrollmentsList
+    .filter((e) => selectedCourseTab === 'ALL' || e.courseId === selectedCourseTab)
+    .flatMap((e) =>
+      (e.homeworkSubmissions || []).map((s: any) => ({
+        ...s,
+        courseCode: e.course.code,
+      }))
+    )
+    .sort((a, b) => new Date(a.assignment.dueDate).getTime() - new Date(b.assignment.dueDate).getTime());
 
   const handleSaveStrategy = async () => {
     setIsSaving(true);
@@ -34,13 +73,19 @@ export default function StudentDetailClient({ student }: { student: any }) {
   };
 
   const handleToggleRemoval = async () => {
-    const nextRemoved = !student.isRemoved;
-    if (nextRemoved && !confirm(`Remove ${student.name} from the active cohort? Historic records will remain preserved.`)) {
+    const nextRemoved = !isAllRemoved;
+    const courseCodes = courses.map((c) => c.code).join(', ');
+    if (
+      nextRemoved &&
+      !confirm(
+        `Remove ${student.name} from the active cohort (${courseCodes})? Historic records will remain preserved.`
+      )
+    ) {
       return;
     }
 
     setIsPendingRemoval(true);
-    await toggleStudentRemoval(student.id, nextRemoved);
+    await toggleStudentRemoval(allEnrollmentIds, nextRemoved);
     setIsPendingRemoval(false);
     router.refresh();
   };
@@ -76,7 +121,7 @@ export default function StudentDetailClient({ student }: { student: any }) {
             <div className="text-center sm:text-left space-y-2">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
                 <h2 className="text-3xl font-extrabold text-white tracking-tight">{student.name}</h2>
-                {student.isRemoved ? (
+                {isAllRemoved ? (
                   <span className="text-xs bg-rose-950 text-rose-300 px-2.5 py-0.5 rounded-full border border-rose-800/60 font-semibold">
                     Archived / Removed
                   </span>
@@ -87,12 +132,20 @@ export default function StudentDetailClient({ student }: { student: any }) {
                 )}
               </div>
               <p className="text-sm text-slate-400">
-                {student.email || 'No institutional email'} &bull; Enrolled in{' '}
-                <span className="text-indigo-400 font-semibold">
-                  {student.course.code}: {student.course.name}
-                </span>
+                {student.email || 'No institutional email'}
               </p>
-              <p className="text-xs text-slate-500">Click avatar image to inspect full-size photo</p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                <span className="text-xs text-slate-400">Enrolled Courses:</span>
+                {courses.map((c) => (
+                  <span
+                    key={c.id}
+                    className="text-xs font-semibold bg-indigo-950/70 text-indigo-300 border border-indigo-800/60 px-2.5 py-0.5 rounded-lg"
+                  >
+                    {c.code}: {c.name}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500 pt-0.5">Click avatar image to inspect full-size photo</p>
             </div>
           </div>
 
@@ -102,12 +155,12 @@ export default function StudentDetailClient({ student }: { student: any }) {
               disabled={isPendingRemoval}
               onClick={handleToggleRemoval}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
-                student.isRemoved
+                isAllRemoved
                   ? 'bg-emerald-950/80 border-emerald-800 text-emerald-300 hover:bg-emerald-900'
                   : 'bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 border-slate-700 hover:border-rose-800'
               }`}
             >
-              {student.isRemoved ? (
+              {isAllRemoved ? (
                 <>
                   <RotateCcw className="w-4 h-4" /> Restore to Active Cohort
                 </>
@@ -121,13 +174,44 @@ export default function StudentDetailClient({ student }: { student: any }) {
         </div>
       </div>
 
-      {student.isRemoved && (
+      {isAllRemoved && (
         <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-800/50 text-rose-300 text-xs flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400" />
           <span>
             This student has been soft-deleted from active cohort analytics. Their historical attendance and homework
             records remain stored safely in the database and will be restored immediately if reactivated.
           </span>
+        </div>
+      )}
+
+      {/* Multi-Course Tab Filter */}
+      {enrollmentsList.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 bg-slate-900/80 p-1.5 rounded-2xl border border-slate-800 text-xs font-semibold w-fit">
+          <button
+            type="button"
+            onClick={() => setSelectedCourseTab('ALL')}
+            className={`px-3.5 py-1.5 rounded-xl transition ${
+              selectedCourseTab === 'ALL'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            All Courses ({enrollmentsList.length})
+          </button>
+          {enrollmentsList.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => setSelectedCourseTab(e.courseId)}
+              className={`px-3.5 py-1.5 rounded-xl transition ${
+                selectedCourseTab === e.courseId
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {e.course.code}
+            </button>
+          ))}
         </div>
       )}
 
@@ -176,19 +260,33 @@ export default function StudentDetailClient({ student }: { student: any }) {
         <div className="lg:col-span-2 space-y-6">
           {/* Attendance History */}
           <div className="glass-card p-5 rounded-2xl border border-slate-800 space-y-4">
-            <h3 className="font-bold text-white text-base border-b border-slate-800 pb-3">
-              Attendance History ({student.attendanceRecords.length} Sessions)
-            </h3>
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="font-bold text-white text-base">
+                Attendance History ({displayAttendance.length} Sessions)
+              </h3>
+              {selectedCourseTab !== 'ALL' && (
+                <span className="text-xs text-indigo-400 font-semibold">
+                  Filtered by {courses.find((c) => c.id === selectedCourseTab)?.code}
+                </span>
+              )}
+            </div>
 
             <div className="divide-y divide-slate-800/60">
-              {student.attendanceRecords.length === 0 ? (
-                <p className="text-xs text-slate-500 py-3">No attendance records logged yet.</p>
+              {displayAttendance.length === 0 ? (
+                <p className="text-xs text-slate-500 py-3">No attendance records logged for this course selection.</p>
               ) : (
-                student.attendanceRecords.map((record: any) => (
+                displayAttendance.map((record: any) => (
                   <div key={record.id} className="py-2.5 flex items-center justify-between text-xs">
-                    <span className="text-slate-300">
-                      Session Date: {new Date(record.session.date).toLocaleDateString()}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {selectedCourseTab === 'ALL' && (
+                        <span className="text-[10px] font-semibold bg-slate-800 text-indigo-300 border border-slate-700 px-2 py-0.5 rounded-md">
+                          {record.courseCode}
+                        </span>
+                      )}
+                      <span className="text-slate-300">
+                        Session Date: {new Date(record.session.date).toLocaleDateString()}
+                      </span>
+                    </div>
 
                     <span
                       className={`px-2.5 py-1 rounded-lg font-semibold ${
@@ -209,18 +307,32 @@ export default function StudentDetailClient({ student }: { student: any }) {
 
           {/* Homework Submission History */}
           <div className="glass-card p-5 rounded-2xl border border-slate-800 space-y-4">
-            <h3 className="font-bold text-white text-base border-b border-slate-800 pb-3">
-              Assessment Deliverables & Grades
-            </h3>
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="font-bold text-white text-base">
+                Assessment Deliverables & Grades
+              </h3>
+              {selectedCourseTab !== 'ALL' && (
+                <span className="text-xs text-indigo-400 font-semibold">
+                  Filtered by {courses.find((c) => c.id === selectedCourseTab)?.code}
+                </span>
+              )}
+            </div>
 
             <div className="divide-y divide-slate-800/60">
-              {student.homeworkSubmissions.length === 0 ? (
-                <p className="text-xs text-slate-500 py-3">No homework deliverables assigned yet.</p>
+              {displayHomework.length === 0 ? (
+                <p className="text-xs text-slate-500 py-3">No homework deliverables assigned for this course selection.</p>
               ) : (
-                student.homeworkSubmissions.map((sub: any) => (
+                displayHomework.map((sub: any) => (
                   <div key={sub.id} className="py-2.5 flex items-center justify-between text-xs">
                     <div>
-                      <span className="font-semibold text-white block">{sub.assignment.title}</span>
+                      <div className="flex items-center gap-2">
+                        {selectedCourseTab === 'ALL' && (
+                          <span className="text-[10px] font-semibold bg-slate-800 text-indigo-300 border border-slate-700 px-2 py-0.5 rounded-md">
+                            {sub.courseCode}
+                          </span>
+                        )}
+                        <span className="font-semibold text-white">{sub.assignment.title}</span>
+                      </div>
                       <span className="text-[10px] text-slate-500">
                         Type: {sub.assignment.type || 'HOMEWORK'} &bull; Due: {new Date(sub.assignment.dueDate).toLocaleDateString()}
                       </span>

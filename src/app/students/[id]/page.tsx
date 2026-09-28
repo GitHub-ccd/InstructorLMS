@@ -36,5 +36,41 @@ export default async function StudentDetailPage({ params }: { params: { id: stri
     notFound();
   }
 
-  return <StudentDetailClient student={student} />;
+  // Fetch all enrollments for this student across courses
+  const allEnrollments = await prisma.student.findMany({
+    where: {
+      OR: [
+        student.email ? { email: student.email } : undefined,
+        { name: student.name },
+      ].filter(Boolean) as any,
+    },
+    include: {
+      course: true,
+      attendanceRecords: {
+        include: {
+          session: true,
+        },
+        orderBy: {
+          session: {
+            date: 'desc',
+          },
+        },
+      },
+      homeworkSubmissions: {
+        include: {
+          assignment: true,
+        },
+      },
+      strategies: {
+        orderBy: {
+          updatedAt: 'desc',
+        },
+      },
+    },
+    orderBy: {
+      createdAt: 'asc',
+    },
+  });
+
+  return <StudentDetailClient student={student} allEnrollments={allEnrollments} />;
 }

@@ -72,7 +72,10 @@ export default async function DashboardPage() {
   }
 
   const allStudents = courses.flatMap((c) => c.students);
-  const totalStudents = allStudents.length;
+  const uniqueStudentsSet = new Set(
+    allStudents.map((s) => s.email?.toLowerCase().trim() || s.name.toLowerCase().trim())
+  );
+  const totalStudents = uniqueStudentsSet.size;
 
   // Calculate Attendance Stats
   let totalAttendanceCount = 0;
@@ -108,12 +111,47 @@ export default async function DashboardPage() {
     ? Math.round((completedHomeworkCount / totalHomeworkCount) * 100)
     : 100;
 
-  // At Risk Students (Absent > 1 or Missing Homework > 0 or Has Active Strategy)
-  const atRiskStudents = allStudents.filter((student) => {
+  // Deduplicate and aggregate At-Risk Students by unique student identity
+  const atRiskMap = new Map<string, any>();
+  allStudents.forEach((student) => {
     const absents = student.attendanceRecords.filter((r) => r.status === 'ABSENT').length;
     const missingHw = student.homeworkSubmissions.filter((h) => h.status === 'MISSING').length;
-    return absents > 0 || missingHw > 0 || student.strategies.length > 0;
+    const hasStrategy = student.strategies.length > 0;
+
+    if (absents > 0 || missingHw > 0 || hasStrategy) {
+      const key = student.email ? student.email.toLowerCase().trim() : student.name.toLowerCase().trim();
+      const course = courses.find((c) => c.id === student.courseId);
+
+      if (!atRiskMap.has(key)) {
+        atRiskMap.set(key, {
+          id: student.id,
+          name: student.name,
+          email: student.email,
+          avatarUrl: student.avatarUrl,
+          courses: course ? [course] : [],
+          absents,
+          missingHw,
+          hasStrategy,
+          strategyNotes: student.strategies[0]?.strategyNotes,
+        });
+      } else {
+        const existing = atRiskMap.get(key);
+        if (course && !existing.courses.some((c: any) => c.id === course.id)) {
+          existing.courses.push(course);
+        }
+        existing.absents += absents;
+        existing.missingHw += missingHw;
+        if (hasStrategy) {
+          existing.hasStrategy = true;
+          if (!existing.strategyNotes && student.strategies[0]?.strategyNotes) {
+            existing.strategyNotes = student.strategies[0]?.strategyNotes;
+          }
+        }
+      }
+    }
   });
+
+  const atRiskStudents = Array.from(atRiskMap.values());
 
   // Total Prep & Teaching Hours
   let totalPrepHours = 0;
@@ -269,11 +307,6 @@ export default async function DashboardPage() {
         {atRiskStudents.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {atRiskStudents.map((student) => {
-              const course = courses.find((c) => c.id === student.courseId);
-              const absents = student.attendanceRecords.filter((r: any) => r.status === 'ABSENT').length;
-              const missingHw = student.homeworkSubmissions.filter((h: any) => h.status === 'MISSING').length;
-              const hasStrategy = student.strategies.length > 0;
-
               return (
                 <div
                   key={student.id}
@@ -288,7 +321,10 @@ export default async function DashboardPage() {
                       />
                       <div>
                         <h4 className="font-bold text-white text-base">{student.name}</h4>
-                        <p className="text-xs text-slate-400">{course?.code} — {course?.name}</p>
+                        <p className="text-xs text-slate-400">
+                          {student.courses.map((c: any) => c.code).join(', ')} &bull;{' '}
+                          {student.courses.map((c: any) => c.name).join(' / ')}
+                        </p>
                       </div>
                     </div>
                     <Link
@@ -300,26 +336,26 @@ export default async function DashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap gap-2 text-xs">
-                    {absents > 0 && (
+                    {student.absents > 0 && (
                       <span className="bg-rose-950/80 text-rose-300 border border-rose-800/60 px-2.5 py-1 rounded-lg">
-                        {absents} Absentee Logged
+                        {student.absents} Absentee Logged
                       </span>
                     )}
-                    {missingHw > 0 && (
+                    {student.missingHw > 0 && (
                       <span className="bg-amber-950/80 text-amber-300 border border-amber-800/60 px-2.5 py-1 rounded-lg">
-                        {missingHw} Missing Deliverables
+                        {student.missingHw} Missing Deliverables
                       </span>
                     )}
-                    {hasStrategy && (
+                    {student.hasStrategy && (
                       <span className="bg-indigo-950/80 text-indigo-300 border border-indigo-800/60 px-2.5 py-1 rounded-lg">
                         Strategy Active
                       </span>
                     )}
                   </div>
 
-                  {hasStrategy && (
+                  {student.hasStrategy && student.strategyNotes && (
                     <p className="text-xs italic text-slate-400 bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                      "{student.strategies[0].strategyNotes}"
+                      "{student.strategyNotes}"
                     </p>
                   )}
                 </div>

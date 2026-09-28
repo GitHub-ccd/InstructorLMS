@@ -4,19 +4,20 @@ import { prisma } from '@/lib/prisma';
 import { getActiveInstructor } from '@/lib/auth/server';
 import { revalidatePath } from 'next/cache';
 
-export async function toggleStudentRemoval(studentId: string, isRemoved: boolean) {
+export async function toggleStudentRemoval(studentIdOrIds: string | string[], isRemoved: boolean) {
   try {
-    const student = await prisma.student.update({
-      where: { id: studentId },
+    const ids = Array.isArray(studentIdOrIds) ? studentIdOrIds : [studentIdOrIds];
+    await prisma.student.updateMany({
+      where: { id: { in: ids } },
       data: { isRemoved },
     });
 
     revalidatePath('/students');
-    revalidatePath(`/students/${studentId}`);
+    ids.forEach((id) => revalidatePath(`/students/${id}`));
     revalidatePath('/');
     revalidatePath('/attendance');
     revalidatePath('/homework');
-    return { success: true, student };
+    return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
@@ -120,26 +121,52 @@ export async function enrollExistingStudentInCourse(data: {
 }
 
 export async function saveStudentStrategy(studentId: string, strategyNotes: string) {
-  const existing = await prisma.studentStrategy.findFirst({
-    where: { studentId },
-  });
-
-  if (existing) {
-    await prisma.studentStrategy.update({
-      where: { id: existing.id },
-      data: { strategyNotes },
+  try {
+    const student = await prisma.student.findUnique({
+      where: { id: studentId },
+      select: { id: true, name: true, email: true },
     });
-  } else {
-    await prisma.studentStrategy.create({
-      data: {
-        studentId,
-        strategyNotes,
+
+    if (!student) {
+      return { success: false, error: 'Student not found.' };
+    }
+
+    // Find all enrollment records for this student
+    const enrollments = await prisma.student.findMany({
+      where: {
+        OR: [
+          student.email ? { email: student.email } : undefined,
+          { name: student.name },
+        ].filter(Boolean) as any,
       },
+      select: { id: true },
     });
-  }
 
-  revalidatePath(`/students/${studentId}`);
-  revalidatePath('/students');
-  revalidatePath('/');
-  return { success: true };
+    for (const record of enrollments) {
+      const existing = await prisma.studentStrategy.findFirst({
+        where: { studentId: record.id },
+      });
+
+      if (existing) {
+        await prisma.studentStrategy.update({
+          where: { id: existing.id },
+          data: { strategyNotes },
+        });
+      } else {
+        await prisma.studentStrategy.create({
+          data: {
+            studentId: record.id,
+            strategyNotes,
+          },
+        });
+      }
+      revalidatePath(`/students/${record.id}`);
+    }
+
+    revalidatePath('/students');
+    revalidatePath('/');
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
 }
