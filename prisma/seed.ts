@@ -24,7 +24,7 @@ async function main() {
       name: 'Dr. Indika Perera',
       email: 'indika.perera@instructorlms.edu',
       role: 'ADMIN',
-      avatarUrl: '/avatars/instructors/Indika Perera.jpg',
+      avatarUrl: '/avatars/default-avatar.svg',
     },
   });
 

@@ -260,12 +260,12 @@ timeline
 **Tasks Completed:**
 1. **Persona Update**:
    - Replaced institutional administrator persona from **Dr. Alex Vance** to **Dr. Indika Perera** (`indika.perera@instructorlms.edu`).
-   - Integrated personal photograph as site asset at `/public/avatars/instructors/Indika Perera.jpg` and normalized URL alias `/public/avatars/instructors/indika-perera.jpg`.
+   - Added a profile photograph as a site asset (since removed from the repository; the persona now uses the default avatar).
 2. **Photo Cropping & Framing Refinement**:
    - Cropped 183px of excess torso/jacket off the bottom of the original `305 × 488px` portrait to create a balanced `305 × 305px` square portrait.
    - Verified that the head, crown, and hair have sufficient headspace and the face is positioned in the center, preventing top-of-head truncation in circular and squircle avatar containers.
 3. **Neon Database Synchronization**:
-   - Updated live Neon PostgreSQL `Instructor` record for the Admin persona to `Dr. Indika Perera`, `indika.perera@instructorlms.edu`, and `/avatars/instructors/Indika Perera.jpg`.
+   - Updated live Neon PostgreSQL `Instructor` record for the Admin persona to `Dr. Indika Perera`, `indika.perera@instructorlms.edu` (avatar URL later reset to `/avatars/default-avatar.svg`).
    - Updated `prisma/seed.ts` to seed `Dr. Indika Perera` as the initial administrator faculty member.
 4. **App-Wide UI Defaults & Presets**:
    - Updated Sidebar fallback profile to `Dr. Indika Perera`.
